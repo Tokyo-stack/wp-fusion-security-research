@@ -52,6 +52,10 @@ All screenshots and results are in [`evidence/`](evidence/).
 
 ## The fix in 3.48.4
 
+**Update WP Fusion / WP Fusion Lite to 3.48.4** (released December 27, 2026). See the [vendor changelog](https://wpfusion.com/documentation/faq/changelog/).
+
+What changed in the auto-login code of WP Fusion Lite:
+
 - The cookie is signed with HMAC-SHA256 and checked with `hash_equals()`.
 - Only temporary user IDs are accepted, never the ID of a real account.
 - The cleanup function refuses to run on real accounts.
