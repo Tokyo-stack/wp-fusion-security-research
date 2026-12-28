@@ -5,8 +5,6 @@
 ![Tested Fixed Version](https://img.shields.io/badge/Fixed%20in-3.48.4-green)
 ![Research](https://img.shields.io/badge/Type-Security%20Research-orange)
 
-> **Using WP Fusion Lite? Update to version 3.48.4 or later.** If you cannot update yet, turn off both **Allow URL Login** and **Form Auto Login** under Settings > WP Fusion > Advanced. In local testing of 3.48.3, the attack had no effect with both options off.
-
 ## Summary
 
 WP Fusion Lite 3.48.3 trusts an unsigned cookie, `wpf_contact`, in its auto-login feature. A visitor without an account can put any WordPress user ID in that cookie and make the plugin delete all metadata of that user.
