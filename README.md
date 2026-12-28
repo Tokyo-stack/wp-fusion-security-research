@@ -36,7 +36,7 @@ The same test did not cause metadata deletion in version 3.48.4.
 | Affected version tested | 3.48.3 |
 | Fixed version tested | 3.48.4 |
 | Component | Auto-login functionality |
-| Primary weakness | Improper validation of client-controlled identifiers |
+| Primary weakness | Improper validation of untrusted input combined with unsafe deletion of security-sensitive user metadata |
 | Attack type | Unauthenticated user metadata manipulation |
 | Authentication required | No WordPress account required |
 | User interaction | None demonstrated |
