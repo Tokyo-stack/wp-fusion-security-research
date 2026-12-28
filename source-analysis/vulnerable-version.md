@@ -80,4 +80,3 @@ WP Fusion Lite 3.48.3 contains an unsafe relationship between cookie processing 
 
 **Comparison version:** `3.48.4`
 
-*Note: Code excerpts are based on the earlier source review. Verify them against the original 3.48.3 source archive before publication.*
