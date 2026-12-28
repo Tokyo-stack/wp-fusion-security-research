@@ -1,318 +1,84 @@
-# WP Fusion Lite — Unauthenticated User Metadata Deletion
-
-**Security Research Case Study | WordPress | Authentication & Authorization | User Metadata Integrity**
+# WP Fusion Lite: Unauthenticated User Metadata Deletion
 
 ![Platform](https://img.shields.io/badge/Platform-WordPress-blue)
 ![Affected Version](https://img.shields.io/badge/Affected-3.48.3-red)
 ![Tested Fixed Version](https://img.shields.io/badge/Fixed%20in-3.48.4-green)
 ![Research](https://img.shields.io/badge/Type-Security%20Research-orange)
 
----
+> **Using WP Fusion Lite? Update to version 3.48.4 or later.** If you cannot update yet, turn off both **Allow URL Login** and **Form Auto Login** under Settings > WP Fusion > Advanced. In local testing of 3.48.3, the attack had no effect with both options off.
 
-## 1. Executive Summary
+## Summary
 
-During security research on WP Fusion Lite, I identified an unauthenticated vulnerability in the auto-login functionality that could result in the deletion of WordPress user metadata.
+WP Fusion Lite 3.48.3 trusts an unsigned cookie, `wpf_contact`, in its auto-login feature. A visitor without an account can put any WordPress user ID in that cookie and make the plugin delete all metadata of that user.
 
-The vulnerability affected WP Fusion Lite version **3.48.3** under specific auto-login configurations.
+WordPress stores roles in user metadata, so an administrator targeted this way loses all administrator access. Logging in again does not restore it. I reproduced this in an isolated local lab. The same test had no effect on version 3.48.4.
 
-An attacker could supply a forged `wpf_contact` cookie containing attacker-controlled contact and user identifiers. Due to insufficient validation and an unsafe metadata cleanup operation, the application could delete all user metadata associated with the supplied WordPress user ID.
-
-The consequences included:
-
-- Removal of administrator capabilities.
-- Loss of WordPress administrative access.
-- Persistent privilege loss after subsequent authentication.
-- Potential disruption of administrative accounts.
-
-I reproduced the behavior in an isolated local testing environment and compared the results against WP Fusion Lite 3.48.4.
-
-The same test did not cause metadata deletion in version 3.48.4.
-
-## 2. Vulnerability Information
+## Details
 
 | Attribute | Details |
 |---|---|
-| Product | WP Fusion Lite |
-| Affected version tested | 3.48.3 |
-| Fixed version tested | 3.48.4 |
-| Component | Auto-login functionality |
-| Primary weakness | Improper validation of untrusted input combined with unsafe deletion of security-sensitive user metadata |
-| Attack type | Unauthenticated user metadata manipulation |
-| Authentication required | No WordPress account required |
-| User interaction | None demonstrated |
-| Configuration requirement | Allow URL Login or Form Auto Login enabled |
-| Demonstrated impact | Administrator privilege destruction |
-| Testing environment | Isolated local WordPress laboratory |
+| Product | WP Fusion Lite (WordPress plugin) |
+| Vulnerable version tested | 3.48.3 |
+| Fixed version tested | 3.48.4, released 27 December 2026 |
+| Component | Auto-login, `includes/class-auto-login.php` |
+| Weakness types | [CWE-639](https://cwe.mitre.org/data/definitions/639.html), [CWE-565](https://cwe.mitre.org/data/definitions/565.html) |
+| Account needed | None |
+| Required setting | Allow URL Login or Form Auto Login enabled (both are off by default) |
+| Demonstrated impact | Administrator loses role and dashboard access |
 
-**Important configuration detail:** Both Allow URL Login and Form Auto Login are disabled by default. The demonstrated attack requires at least one of these features to be enabled.
+## Root cause
 
-## 3. Technical Background
+1. **Unsigned cookie.** The plugin reads the user ID from the cookie without checking that the plugin created it.
+2. **Cleanup too broad.** `clear_auto_login_metadata()` deletes every metadata row of that user, not only temporary auto-login data.
+3. **Wrong order.** The cleanup runs before the contact ID is checked against the database.
 
-WP Fusion provides integration between WordPress and external CRM platforms.
+More in the [root cause analysis](docs/root-cause-analysis.md) and [execution flow](docs/execution-flow.md).
 
-Its auto-login functionality uses the `wpf_contact` cookie to maintain information associated with a CRM contact and a WordPress user.
+## Results
 
-During testing, the cookie structure was found to contain identifiers including:
+The same test was run on both versions against a local administrator account.
 
-- `contact_id`
-- `user_id`
-
-The security issue arose because the vulnerable implementation accepted unsigned client-controlled cookie data and allowed the supplied user identifier to reach a destructive metadata cleanup operation.
-
-The application performed cleanup before validating the contact identifier against the database.
-
-This created an unsafe execution path in which an untrusted identifier could influence which WordPress account's metadata was deleted.
-
-## 4. Root Cause Analysis
-
-The primary vulnerable component was:
-
-`includes/class-auto-login.php`
-
-The investigation identified two particularly important areas.
-
-### 4.1 Auto-login cookie processing
-
-In version 3.48.3, the application decoded the `wpf_contact` cookie and assigned its contents to the auto-login user data.
-
-The implementation did not provide cryptographic integrity verification for the cookie contents.
-
-Consequently, the application could not establish that the supplied identifiers had been generated by a trusted application process.
-
-### 4.2 Metadata cleanup
-
-The investigation identified the following function:
-
-`clear_auto_login_metadata($user_id)`
-
-The vulnerable implementation retrieved user metadata associated with the supplied WordPress user ID and deleted the corresponding metadata entries.
-
-The cleanup operation was not sufficiently restricted to temporary auto-login metadata.
-
-As a result, the operation could remove critical WordPress account metadata, including:
-
-- `wp_capabilities`
-- `wp_user_level`
-- Other user metadata associated with the account.
-
-### 4.3 Missing validation before cleanup
-
-The critical issue was the execution order.
-
-The cleanup operation could execute before the application validated the supplied contact identifier against the database.
-
-This meant that the destructive operation could be influenced by untrusted cookie data before the expected contact validation took place.
-
-The issue was therefore not simply an invalid cookie or authentication failure. It was an unsafe interaction between cookie processing, user identifier handling, and destructive metadata cleanup.
-
-## 5. Execution Flow
-
-The source-code investigation identified the following execution path:
-
-1. The application receives a request containing auto-login cookie data.
-2. The auto-login initialization process reads and decodes the cookie.
-3. The decoded values are assigned to the auto-login user data.
-4. The `maybe_end()` handling stage processes the auto-login termination conditions.
-5. `end_auto_login()` invokes the relevant auto-login termination logic.
-6. `doing_wpf_auto_login()` checks whether auto-login data is present.
-7. `clear_auto_login_metadata()` processes the supplied user identifier.
-8. The vulnerable cleanup implementation deletes the associated user metadata.
-9. WordPress loses critical account capabilities.
-
-The important observation is that the cleanup operation occurs before the contact identifier receives the required validation.
-
-## 6. Proof of Concept — Controlled Testing
-
-All testing was performed in an isolated local laboratory using WordPress installations and authorized test accounts.
-
-The test focused on a target administrator account with WordPress user ID `2`.
-
-The testing process evaluated:
-
-- Normal application behavior.
-- Requests without an auto-login cookie.
-- Requests containing forged auto-login cookie data.
-- Changes to user metadata.
-- Changes to administrator capabilities.
-- Administrative access after fresh authentication.
-
-No real WordPress installation or third-party account was targeted.
-
-For security reasons, this public case study does not include a ready-to-use exploit request.
-
-## 7. Comparative Testing Results
-
-The same controlled test was performed against WP Fusion Lite 3.48.3 and 3.48.4.
-
-### 7.1 Version 3.48.3
-
-**Result: Vulnerable**
-
-Before testing:
-
-- Target user: `victimadmin`
-- WordPress user ID: `2`
-- User metadata entries: `15`
-- Account role: Administrator
-
-After the forged-cookie test:
-
-- User metadata entries: `0`
-- Administrator capabilities: Missing
-- Original account credentials: Still usable for authentication
-- Administrative dashboard: Access denied
-
-Two subsequent fresh login attempts were also tested. Authentication succeeded, but access to `/wp-admin/` continued to return HTTP 403.
-
-This demonstrated that the issue was not limited to temporary session termination.
-
-### 7.2 Version 3.48.4
-
-**Result: Attack blocked in local testing**
-
-The same test conditions were applied.
-
-Observed results:
-
-- User metadata entries remained at `15`.
-- Administrator capabilities remained intact.
-- The administrator account retained its role.
-- Fresh authentication worked normally.
-- The administrative dashboard remained accessible.
-
-### 7.3 Side-by-side comparison
-
-| Test condition | 3.48.3 | 3.48.4 |
+| Check | 3.48.3 | 3.48.4 |
 |---|---|---|
-| Initial metadata rows | 15 | 15 |
-| Initial role | Administrator | Administrator |
-| Request without cookie | No change | No change |
-| Forged-cookie request | Metadata deleted | No change |
-| Metadata after test | 0 rows | 15 rows |
-| Administrator capabilities | Removed | Preserved |
-| Fresh login | Successful | Successful |
-| `/wp-admin/` access | HTTP 403 | Normal access |
+| Metadata rows before | 15 | 15 |
+| Request without the cookie | No change | No change |
+| Metadata rows after the forged cookie | **0** | 15 |
+| Administrator role | **Removed** | Kept |
+| `/wp-admin/` after a new login | **HTTP 403** | Works |
 
-**Key observation:** The comparative test demonstrated that the same request caused destructive metadata changes in version 3.48.3 but did not produce those changes in version 3.48.4.
+| Before (3.48.3) | After (3.48.3) |
+|---|---|
+| ![Users list before the test, two administrators](evidence/before-attack/02-users-list-before.png) | ![Users list after the test, victimadmin has no role](evidence/after-attack/01-users-list-after.png) |
 
-## 8. Security Impact
+All screenshots and results are in [`evidence/`](evidence/).
 
-The demonstrated impact was more serious than a simple logout.
+## The fix in 3.48.4
 
-WordPress relies on user metadata to maintain important account information, including role and capability assignments.
+- The cookie is signed with HMAC-SHA256 and checked with `hash_equals()`.
+- Only temporary user IDs are accepted, never the ID of a real account.
+- The cleanup function refuses to run on real accounts.
 
-Deleting all metadata belonging to an administrator account can result in the loss of administrative privileges.
+More in the [patch analysis](docs/patch-analysis.md).
 
-### Confirmed impact
+## Limits
 
-- Deletion of the target account's user metadata.
-- Removal of administrator capabilities.
-- Persistent loss of administrative access after fresh authentication.
-- Administrative account disruption.
+- Tested only in a local lab, on versions 3.48.3 and 3.48.4. Other versions and WP Fusion Pro were not tested.
+- No password disclosure, account takeover or remote code execution was demonstrated or is claimed.
+- The exact attack request is left out on purpose, to give site owners time to update.
 
-### Potential operational consequences
+## Repository contents
 
-Depending on the affected deployment, this behavior could result in:
+| Folder | Contents |
+|---|---|
+| [`docs/`](docs/) | Root cause, execution flow, [impact](docs/impact-analysis.md), patch analysis and [testing method](docs/testing-methodology.md) |
+| [`source-analysis/`](source-analysis/) | Notes on the [vulnerable](source-analysis/vulnerable-version.md) and [patched](source-analysis/patched-version.md) code |
+| [`evidence/`](evidence/) | Screenshots and test results |
+| [`lab/`](lab/) | Files to build the same local test site |
 
-- Administrative service disruption.
-- Loss of access to website management functions.
-- Recovery and restoration work for affected accounts.
-- Operational downtime.
+## Disclosure and disclaimer
 
-The research demonstrated privilege destruction and access disruption. It did not demonstrate database deletion, password compromise, or remote code execution.
+The vendor's changelog describes 3.48.4 as a security release covering issues reported through Wordfence and Patchstack and issues found in the vendor's own audit. The fix was released before I submitted a report, so I claim no credit for it and no CVE.
 
-## 9. Patch Analysis
+This research is for education and defense. All testing was done on systems under my control. Do not test websites you do not own or have permission to test.
 
-The comparative source-code investigation identified security improvements in WP Fusion Lite 3.48.4.
-
-The updated implementation introduced additional protections around auto-login cookie processing and temporary user identifiers.
-
-The relevant changes included:
-
-**Cookie integrity validation**
-
-- Introduction of HMAC-SHA256-based cookie signatures.
-- Signature verification using `hash_equals()`.
-- Rejection of invalid or unsigned cookie data.
-
-**User identifier validation**
-
-- Validation of temporary user identifiers.
-- Restrictions against identifiers belonging to existing WordPress accounts.
-- Additional checks before destructive metadata cleanup.
-
-**Metadata cleanup protection**
-
-The cleanup process was modified to prevent the demonstrated operation from deleting metadata belonging to an ordinary existing WordPress account.
-
-### Patch verification
-
-The same controlled test was performed against both versions.
-
-Version 3.48.3 reproduced the vulnerability.
-
-Version 3.48.4 prevented the observed metadata deletion.
-
-This comparative testing provides evidence that the tested behavior was addressed in the newer version. It does not independently establish the vendor's specific attribution of the patch to this research.
-
-## 10. Recommended Security Practices
-
-The investigation highlights several important secure development practices.
-
-1. Never trust client-controlled identifiers without appropriate validation.
-2. Apply cryptographic integrity protection to security-sensitive cookies.
-3. Validate user ownership and authorization before performing destructive operations.
-4. Restrict cleanup functions to the exact metadata they are intended to remove.
-5. Avoid deleting all user metadata when only temporary metadata requires cleanup.
-6. Ensure that auto-login termination cannot trigger unauthorized account modifications.
-7. Include regression tests for authentication, authorization, and account integrity.
-
-## 11. Research Limitations
-
-The investigation was conducted in a controlled local environment.
-
-The following conditions were established:
-
-- The tested vulnerable version was WP Fusion Lite 3.48.3.
-- The tested protected version was WP Fusion Lite 3.48.4.
-- The auto-login feature prerequisite was identified.
-- The behavior was reproduced against a controlled administrator account.
-- The same test was compared across both versions.
-
-The results should not automatically be generalized to every WP Fusion configuration, installation, or product edition.
-
-No claims of remote code execution or complete website takeover are made.
-
-## 12. Conclusion
-
-This research demonstrated how insufficient validation of client-controlled cookie data, combined with an unsafe metadata cleanup operation, can lead to the destruction of WordPress administrator privileges.
-
-The most important lesson was that security-sensitive cleanup functions must never trust identifiers supplied by an unauthenticated client.
-
-A seemingly routine auto-login cleanup operation can have serious consequences when its input validation and authorization boundaries are insufficient.
-
-The comparison between WP Fusion Lite 3.48.3 and 3.48.4 demonstrated the effectiveness of the additional protections in preventing the observed attack in the local test environment.
-
----
-
-## 13. Research Disclaimer
-
-This repository documents security research conducted in an isolated environment for educational and defensive security purposes.
-
-All testing was performed against systems under the researcher's control.
-
-The publication is intended to explain the vulnerability, its technical causes, its demonstrated impact, and the importance of secure application development.
-
-No credentials, private user information, or live exploitation targets are intentionally published.
-
-The findings and version comparison represent the researcher's own testing. No formal vendor acknowledgment or bounty award is claimed.
-
----
-
-**Researcher:** [Tokyo-stack]
-
-**Project:** WP Fusion Lite Security Research
-
-**Tested versions:** 3.48.3 and 3.48.4
-
-**Research focus:** WordPress security, authentication, authorization, and user metadata integrity.
+**Researcher:** [Tokyo-stack](https://github.com/Tokyo-stack)
