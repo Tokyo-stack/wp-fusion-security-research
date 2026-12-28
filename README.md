@@ -309,7 +309,7 @@ The findings and version comparison represent the researcher's own testing. No f
 
 ---
 
-**Researcher:** [Your GitHub Username]
+**Researcher:** [Tokyo-stack]
 
 **Project:** WP Fusion Lite Security Research
 
